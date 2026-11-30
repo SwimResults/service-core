@@ -140,6 +140,39 @@ When adding a new write endpoint:
 - `manager` with `BGF26` in `events`
 - trusted service-to-service requests
 
+## Handler Helpers
+
+For checks the middleware can't do from the route alone (`security/helpers.go`):
+
+- `OptionalClaims(c)`: the caller's claims on any route, including public GETs. `(nil, nil)` without a token, an
+  error for an invalid one. Use it to show more to authorized callers (e.g. unapproved meetings).
+- `GetKeycloakClaims(c)`, `GetUserID(c)`: claims and `sub` stored by the middleware or `OptionalClaims`.
+- `IsServiceRequest(c)`: request carries `X-Swimresults-Service: $SR_SERVICE_KEY`.
+- `IsAdmin(claims)`, `IsManager(claims)`, `CanAccessMeeting(claims, meetID)`: the permission rules as functions, for
+  handlers that load the meeting id from a stored document (e.g. `DELETE /meeting/:id`). All nil-safe.
+
+## Keycloak Admin Client
+
+Package `keycloak` is a small client for the Keycloak admin REST API (Keycloak 22): `GroupByPath`,
+`CreateChildGroup`, `DeleteGroup`, `AddUserToGroup`, `RemoveUserFromGroup`. It logs in with the client-credentials
+grant of a confidential client with a service account and caches the token (renewed before expiry and once on 401).
+Errors wrap `ErrNotFound` (404), `ErrConflict` (409) and `ErrNotConfigured`.
+
+```go
+cfg, err := keycloak.ConfigFromEnv("SR_MEETING_KEYCLOAK") // _URL, _REALM, _CLIENT_ID, _CLIENT_SECRET
+if err != nil { /* feature disabled, answer 503 on the routes that need it */ }
+kc, _ := keycloak.NewClient(cfg)
+parent, _ := kc.GroupByPath(ctx, "/manager/events")
+group, err := kc.CreateChildGroup(ctx, parent.ID, "BGF26", map[string][]string{"meeting": {"BGF26"}})
+err = kc.AddUserToGroup(ctx, claims.Subject, group.ID)
+```
+
+Per-meeting access comes from these groups: the `manager` client scope maps the names of a user's groups into the
+`events` claim, and `/manager` grants the realm role `manager` to all its subgroups. Group name = `meet_id`.
+
+Only services that need it get credentials (today: meeting-service). The service account needs the
+`realm-management` roles `manage-users`, `view-users`, `query-groups` (no `realm-admin`).
+
 ## Testing
 
 The quickest checks are:
@@ -150,6 +183,8 @@ curl http://localhost:<port>/start
 curl -X POST http://localhost:<port>/start -H "Authorization: Bearer <token>"
 curl -X POST http://localhost:<port>/start -H "X-Swimresults-Service: <key>"
 ```
+
+Unit tests: `go test ./...` (the Keycloak client is tested against a fake server).
 
 Expected behavior:
 
@@ -168,5 +203,7 @@ Expected behavior:
 
 - [security/auth_middleware.go](security/auth_middleware.go)
 - [security/keycloak_claims.go](security/keycloak_claims.go)
+- [security/helpers.go](security/helpers.go)
+- [keycloak/client.go](keycloak/client.go)
 
 This README is the single documentation entry point for the shared authorization work in service-core.
