@@ -128,7 +128,7 @@ func AuthMiddleware() gin.HandlerFunc {
 		}
 
 		// Store claims in context for use by handlers
-		c.Set("keycloak_claims", claims)
+		c.Set(claimsContextKey, claims)
 		c.Set("user_id", claims.Subject)
 
 		// Check authorization based on endpoint permission
@@ -436,9 +436,10 @@ func extractMeetingIDFromRequest(c *gin.Context) (string, error) {
 	return meetingID, nil
 }
 
-// GetKeycloakClaims retrieves claims from context
+// GetKeycloakClaims retrieves the claims the middleware (or OptionalClaims) stored for this request, or nil
+// (public routes and service requests store none).
 func GetKeycloakClaims(c *gin.Context) *KeycloakClaims {
-	if claims, exists := c.Get("keycloak_claims"); exists {
+	if claims, exists := c.Get(claimsContextKey); exists {
 		if claimsObj, ok := claims.(*KeycloakClaims); ok {
 			return claimsObj
 		}
